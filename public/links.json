@@ -5,6 +5,82 @@
     "enabled": true,
     "passwordHash": "6be308343f2c4a66d9ba7618c16789e94cc93fc270c3796b9a16b3e05d83ddae"
   },
+  "notifications": {
+    "enabled": true,
+    "alertmanagerPath": "/alertmanager",
+    "alerts": [
+      {
+        "name": "NodeMemoryHigh",
+        "description": "Mémoire du nœud < 10 %",
+        "group": "Nœud"
+      },
+      {
+        "name": "NodeDiskLow",
+        "description": "Disque du nœud < 15 %",
+        "group": "Nœud"
+      },
+      {
+        "name": "TargetDown",
+        "description": "Cible Prometheus injoignable",
+        "group": "Workloads"
+      },
+      {
+        "name": "PodCrashLooping",
+        "description": "Pod qui redémarre en boucle",
+        "group": "Workloads"
+      },
+      {
+        "name": "PodNotRunning",
+        "description": "Pod bloqué en Pending / Failed",
+        "group": "Workloads"
+      },
+      {
+        "name": "DeploymentUnavailable",
+        "description": "Deployment avec replicas indisponibles",
+        "group": "Workloads"
+      },
+      {
+        "name": "BackupTooOld",
+        "description": "Aucune sauvegarde réussie depuis 26 h",
+        "group": "Sauvegardes"
+      },
+      {
+        "name": "BackupNeverSucceeded",
+        "description": "Sauvegarde jamais réussie",
+        "group": "Sauvegardes"
+      },
+      {
+        "name": "BackupJobFailed",
+        "description": "Échec d'un job de sauvegarde",
+        "group": "Sauvegardes"
+      },
+      {
+        "name": "CertificateExpiringSoon",
+        "description": "Certificat qui expire sous 14 jours",
+        "group": "Certificats"
+      },
+      {
+        "name": "ChuchuVastCreditLow",
+        "description": "Crédit Vast bas (< 2 $)",
+        "group": "Chuchu"
+      },
+      {
+        "name": "ChuchuVastCreditCritical",
+        "description": "Crédit Vast critique (< 0,5 $)",
+        "group": "Chuchu"
+      },
+      {
+        "name": "ChuchuBrainDown",
+        "description": "Cerveau de Chuchu hors service",
+        "group": "Chuchu"
+      },
+      {
+        "name": "ChuchuVastUnreachable",
+        "description": "Crédit Vast illisible depuis 30 min",
+        "group": "Chuchu"
+      }
+    ]
+  },
   "categories": [
     {
       "name": "Documentation",
@@ -66,7 +142,7 @@
         {
           "name": "Grafana",
           "url": "https://monitor.kirby.love",
-          "description": "Tableau de bord de surveillance",
+          "description": "Tableaux de bord Prometheus, alertes envoyées sur Discord",
           "icon": "/icons/grafana.svg",
           "color": "#4cacee"
         },
@@ -93,6 +169,42 @@
           "url": "https://dev.oddsy.poker",
           "description": "Environnement de développement",
           "color": "#8e24aa"
+        },
+        {
+          "name": "Hit",
+          "url": "https://hit.oddsy.poker",
+          "description": "Production",
+          "color": "#e53935"
+        },
+        {
+          "name": "Hit dev",
+          "url": "https://hit-dev.oddsy.poker",
+          "description": "Environnement de développement",
+          "color": "#fb8c00"
+        },
+        {
+          "name": "Chuchu",
+          "url": "https://chuchu.kirby.love",
+          "description": "Agent IA qui doit payer lui-même son GPU",
+          "color": "#00acc1"
+        },
+        {
+          "name": "Chuchu admin",
+          "url": "https://admin-chuchu.kirby.love",
+          "description": "Administration de Chuchu (crédit Vast, cerveau) — via Tailscale",
+          "color": "#00838f"
+        },
+        {
+          "name": "Popote",
+          "url": "https://popote.kirby.love",
+          "description": "Production",
+          "color": "#f4511e"
+        },
+        {
+          "name": "Vie-via",
+          "url": "https://vie-via.kirby.love",
+          "description": "Production",
+          "color": "#43a047"
         }
       ]
     },

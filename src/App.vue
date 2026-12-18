@@ -1,7 +1,10 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 const AUTH_STORAGE_KEY = 'home-links-unlocked'
+// Signature des silences posés depuis cette page, pour ne jamais toucher aux silences créés à la main
+const SILENCE_AUTHOR = 'home-links'
+const SILENCE_DURATION_MS = 10 * 365 * 24 * 3600 * 1000
 
 const title = ref('DevOps Links')
 const subtitle = ref('')
@@ -14,6 +17,13 @@ const auth = ref(null)
 const unlocked = ref(false)
 const passwordInput = ref('')
 const authError = ref(false)
+
+const notifications = ref(null)
+// alertname -> ids des silences actifs posés par home-links
+const silences = ref({})
+const notifLoading = ref(false)
+const notifError = ref('')
+const notifBusy = ref({})
 
 async function sha256Hex(text) {
   const bytes = new TextEncoder().encode(text)
@@ -30,6 +40,7 @@ async function loadLinks() {
     subtitle.value = data.subtitle ?? ''
     categories.value = data.categories ?? []
     auth.value = data.auth?.enabled ? data.auth : null
+    notifications.value = data.notifications?.enabled ? data.notifications : null
 
     if (auth.value) {
       unlocked.value = localStorage.getItem(AUTH_STORAGE_KEY) === auth.value.passwordHash
@@ -45,6 +56,95 @@ async function loadLinks() {
 }
 
 onMounted(loadLinks)
+
+function alertmanagerUrl(path) {
+  const base = (notifications.value.alertmanagerPath ?? '/alertmanager').replace(/\/$/, '')
+  return `${base}/api/v2${path}`
+}
+
+function isOwnSilence(silence) {
+  const [matcher, ...rest] = silence.matchers ?? []
+  return (
+    silence.status?.state === 'active' &&
+    silence.createdBy === SILENCE_AUTHOR &&
+    rest.length === 0 &&
+    matcher?.name === 'alertname' &&
+    !matcher.isRegex &&
+    matcher.isEqual !== false
+  )
+}
+
+async function loadSilences() {
+  notifLoading.value = true
+  notifError.value = ''
+  try {
+    const res = await fetch(alertmanagerUrl('/silences'))
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const map = {}
+    for (const silence of await res.json()) {
+      if (!isOwnSilence(silence)) continue
+      ;(map[silence.matchers[0].value] ??= []).push(silence.id)
+    }
+    silences.value = map
+  } catch (err) {
+    console.error('Impossible de joindre Alertmanager', err)
+    notifError.value = 'Alertmanager injoignable, impossible de lire l’état des notifications.'
+  } finally {
+    notifLoading.value = false
+  }
+}
+
+async function toggleAlert(name) {
+  notifBusy.value = { ...notifBusy.value, [name]: true }
+  notifError.value = ''
+  try {
+    const ids = silences.value[name] ?? []
+    if (ids.length) {
+      for (const id of ids) {
+        const res = await fetch(alertmanagerUrl(`/silence/${id}`), { method: 'DELETE' })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      }
+    } else {
+      const now = Date.now()
+      const res = await fetch(alertmanagerUrl('/silences'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          matchers: [{ name: 'alertname', value: name, isRegex: false, isEqual: true }],
+          startsAt: new Date(now).toISOString(),
+          endsAt: new Date(now + SILENCE_DURATION_MS).toISOString(),
+          createdBy: SILENCE_AUTHOR,
+          comment: 'Notifications Discord désactivées depuis home-links',
+        }),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    }
+  } catch (err) {
+    console.error('Impossible de modifier le silence', err)
+    notifError.value = `Impossible de modifier les notifications de ${name}.`
+  } finally {
+    await loadSilences()
+    notifBusy.value = { ...notifBusy.value, [name]: false }
+  }
+}
+
+watch(unlocked, (isUnlocked) => {
+  if (isUnlocked && notifications.value) loadSilences()
+})
+
+const alertGroups = computed(() => {
+  const groups = new Map()
+  for (const alert of notifications.value?.alerts ?? []) {
+    const group = alert.group ?? 'Autres'
+    if (!groups.has(group)) groups.set(group, [])
+    groups.get(group).push(alert)
+  }
+  return [...groups].map(([name, alerts]) => ({ name, alerts }))
+})
+
+const mutedCount = computed(
+  () => (notifications.value?.alerts ?? []).filter((a) => silences.value[a.name]?.length).length
+)
 
 async function submitPassword() {
   authError.value = false
@@ -140,7 +240,7 @@ function isImageIcon(icon) {
           <input
             v-model="search"
             type="text"
-            placeholder="Rechercher un outil… (ex: vault, harbor)"
+            placeholder="Rechercher un outil… (ex: argocd, harbor)"
             class="search-input"
           />
         </div>
@@ -205,6 +305,52 @@ function isImageIcon(icon) {
                 />
               </svg>
             </a>
+          </div>
+        </section>
+
+        <section
+          v-if="notifications && !search.trim() && alertGroups.length"
+          class="category notifications"
+        >
+          <div class="notif-header">
+            <h2 class="category-title">Notifications Discord</h2>
+            <span v-if="!notifLoading && !notifError" class="notif-summary">
+              {{ mutedCount === 0 ? 'Toutes actives' : `${mutedCount} coupée${mutedCount > 1 ? 's' : ''}` }}
+            </span>
+            <button
+              type="button"
+              class="lock-link"
+              :disabled="notifLoading"
+              @click="loadSilences"
+            >
+              Rafraîchir
+            </button>
+          </div>
+          <p v-if="notifError" class="auth-error notif-error">{{ notifError }}</p>
+
+          <div class="notif-groups">
+            <div v-for="group in alertGroups" :key="group.name" class="notif-group">
+              <h3 class="notif-group-title">{{ group.name }}</h3>
+              <label
+                v-for="alert in group.alerts"
+                :key="alert.name"
+                class="notif-row"
+                :class="{ 'notif-row--muted': silences[alert.name]?.length }"
+              >
+                <div class="card-body">
+                  <div class="notif-name">{{ alert.name }}</div>
+                  <div v-if="alert.description" class="card-desc">{{ alert.description }}</div>
+                </div>
+                <input
+                  type="checkbox"
+                  class="switch"
+                  :checked="!silences[alert.name]?.length"
+                  :disabled="notifLoading || notifBusy[alert.name] || !!notifError"
+                  :aria-label="`Notifications Discord pour ${alert.name}`"
+                  @change="toggleAlert(alert.name)"
+                />
+              </label>
+            </div>
           </div>
         </section>
       </main>
@@ -519,6 +665,113 @@ function isImageIcon(icon) {
 .unlock-btn:hover {
   opacity: 0.9;
   transform: translateY(-1px);
+}
+
+.notif-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.notif-header .category-title {
+  margin: 0;
+}
+
+.notif-summary {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  margin-right: auto;
+}
+
+.notif-error {
+  margin-bottom: 1rem;
+}
+
+.notif-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+}
+
+.notif-group {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.9rem 1rem 0.4rem;
+}
+
+.notif-group-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin: 0 0 0.4rem;
+}
+
+.notif-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.notif-group-title + .notif-row {
+  border-top: none;
+}
+
+.notif-name {
+  font-weight: 600;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.notif-row--muted .card-body {
+  opacity: 0.5;
+}
+
+.switch {
+  appearance: none;
+  flex-shrink: 0;
+  width: 2.4rem;
+  height: 1.35rem;
+  border-radius: 999px;
+  background: var(--border);
+  position: relative;
+  cursor: pointer;
+  margin: 0;
+  transition: background 0.15s ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(1.35rem - 6px);
+  height: calc(1.35rem - 6px);
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.switch:checked {
+  background: linear-gradient(120deg, var(--accent), var(--accent-2));
+}
+
+.switch:checked::after {
+  transform: translateX(1.05rem);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
 }
 
 .auth-error {

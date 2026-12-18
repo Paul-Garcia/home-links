@@ -116,3 +116,28 @@ Secrets/variables GitHub à configurer sur le repo :
 - (optionnel) variables `HARBOR_REGISTRY`, `HARBOR_PROJECT` si différentes des valeurs par défaut (`harbor.kirby.love` / `library`)
 
 Assure-toi que le fichier `apps/home-links/prod/deployment.yaml` (et `dev/`) existe côté repo GitOps, avec une ligne `image: ...home-links...` à faire correspondre par le `sed` du workflow.
+
+### Notifications Discord
+
+La page affiche des interrupteurs pour couper ou réactiver, alerte par alerte, les notifications Discord envoyées par Alertmanager. Seules les alertes listées dans `links.json` apparaissent :
+
+```json
+{
+  "notifications": {
+    "enabled": true,
+    "alertmanagerPath": "/alertmanager",
+    "alerts": [
+      { "name": "BackupTooOld", "description": "Aucune sauvegarde réussie depuis 26 h", "group": "Sauvegardes" }
+    ]
+  }
+}
+```
+
+- `name` (obligatoire) : le nom exact de l'alerte Prometheus (`alertname`)
+- `description` / `group` (optionnels) : texte affiché et regroupement
+
+Couper une alerte crée un **silence** Alertmanager (`alertname=<name>`, signé `home-links`, 10 ans) ; la réactiver l'expire. Les silences posés à la main dans Alertmanager ne sont jamais touchés.
+
+Le nginx de l'image relaie `/alertmanager/api/v2/` vers `ALERTMANAGER_URL` (par défaut `http://alertmanager.monitoring-prod.svc.cluster.local:9093`). En dev : `ALERTMANAGER_URL=http://localhost:9093 npm run dev`.
+
+⚠️ L'API d'Alertmanager n'est protégée que par l'allowlist Tailscale de l'ingress (le mot de passe de la page est purement côté navigateur).

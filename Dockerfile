@@ -11,7 +11,10 @@ RUN npm run build
 # --- Runtime stage ---
 FROM nginx:1.27-alpine AS runtime
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Passé par envsubst au démarrage par l'image nginx (/etc/nginx/templates)
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+ENV ALERTMANAGER_URL=http://alertmanager.monitoring-prod.svc.cluster.local:9093
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
