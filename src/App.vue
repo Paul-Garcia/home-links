@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const AUTH_STORAGE_KEY = 'home-links-unlocked'
 // Signature des silences posés depuis cette page, pour ne jamais toucher aux silences créés à la main
@@ -24,6 +24,9 @@ const silences = ref({})
 const notifLoading = ref(false)
 const notifError = ref('')
 const notifBusy = ref({})
+// alertname des alertes qui se déclenchent en ce moment
+const firing = ref(new Set())
+const searchInput = ref(null)
 
 async function sha256Hex(text) {
   const bytes = new TextEncoder().encode(text)
@@ -55,7 +58,19 @@ async function loadLinks() {
   }
 }
 
-onMounted(loadLinks)
+function onKeydown(event) {
+  const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)
+  if (event.key === '/' && !typing && searchInput.value) {
+    event.preventDefault()
+    searchInput.value.focus()
+  }
+}
+
+onMounted(() => {
+  loadLinks()
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 function alertmanagerUrl(path) {
   const base = (notifications.value.alertmanagerPath ?? '/alertmanager').replace(/\/$/, '')
@@ -86,6 +101,11 @@ async function loadSilences() {
       ;(map[silence.matchers[0].value] ??= []).push(silence.id)
     }
     silences.value = map
+
+    const alertsRes = await fetch(alertmanagerUrl('/alerts?active=true&silenced=true'))
+    if (alertsRes.ok) {
+      firing.value = new Set((await alertsRes.json()).map((a) => a.labels?.alertname))
+    }
   } catch (err) {
     console.error('Impossible de joindre Alertmanager', err)
     notifError.value = 'Alertmanager injoignable, impossible de lire l’état des notifications.'
@@ -181,9 +201,42 @@ const filteredCategories = computed(() => {
     .filter((cat) => cat.links.length > 0)
 })
 
+const firstMatch = computed(() =>
+  search.value.trim() ? filteredCategories.value[0]?.links[0] ?? null : null
+)
+
+function openFirstMatch() {
+  if (firstMatch.value) window.open(firstMatch.value.url, '_blank', 'noopener')
+}
+
+function clearSearch() {
+  search.value = ''
+  searchInput.value?.blur()
+}
+
+watch(unlocked, async (isUnlocked) => {
+  if (!isUnlocked) return
+  await nextTick()
+  searchInput.value?.focus()
+})
+
 const totalLinks = computed(() =>
   categories.value.reduce((sum, cat) => sum + cat.links.length, 0)
 )
+
+function hostOf(url) {
+  try {
+    const { host, pathname } = new URL(url)
+    return pathname.length > 1 ? `${host}${pathname}` : host
+  } catch {
+    return url
+  }
+}
+
+function monogram(name) {
+  const words = name.split(/[\s-]+/).filter(Boolean)
+  return words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)
+}
 
 function isImageIcon(icon) {
   return typeof icon === 'string' && /^(https?:\/\/|\/|\.\/|\.\.\/)/.test(icon)
@@ -191,77 +244,80 @@ function isImageIcon(icon) {
 </script>
 
 <template>
-  <div class="page">
-    <p v-if="loading" class="state-msg loading-msg">Chargement…</p>
+  <p v-if="loading" class="boot">Chargement…</p>
 
-    <div v-else-if="auth && !unlocked" class="lock-screen">
-      <form class="lock-card" @submit.prevent="submitPassword">
-        <div class="lock-icon">
-          <svg viewBox="0 0 24 24" width="26" height="26">
-            <path
-              d="M6 10V8a6 6 0 1 1 12 0v2M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </div>
-        <h1 class="lock-title">{{ title }}</h1>
-        <p class="lock-subtitle">Accès protégé par mot de passe</p>
-        <input
-          v-model="passwordInput"
-          type="password"
-          placeholder="Mot de passe"
-          class="search-input"
-          autofocus
-        />
-        <button type="submit" class="unlock-btn">Déverrouiller</button>
-        <p v-if="authError" class="auth-error">Mot de passe incorrect.</p>
-      </form>
-    </div>
+  <div v-else-if="auth && !unlocked" class="lock-screen">
+    <form class="lock-card" @submit.prevent="submitPassword">
+      <h1 class="brand">{{ title }}</h1>
+      <p class="lock-hint">Entre le mot de passe pour afficher les liens.</p>
+      <input
+        v-model="passwordInput"
+        type="password"
+        placeholder="Mot de passe"
+        class="field"
+        autocomplete="current-password"
+        autofocus
+      />
+      <button type="submit" class="btn-primary">Déverrouiller</button>
+      <p v-if="authError" class="error-text">Mot de passe incorrect.</p>
+    </form>
+  </div>
 
-    <template v-else>
-      <header class="hero">
-        <h1>{{ title }}</h1>
-        <p v-if="subtitle" class="subtitle">{{ subtitle }}</p>
+  <div v-else class="shell">
+    <header class="topbar">
+      <div class="brand-block">
+        <h1 class="brand">{{ title }}</h1>
+        <p v-if="subtitle" class="tagline">{{ subtitle }}</p>
+      </div>
 
-        <div class="search-wrap">
-          <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18">
-            <path
-              d="M21 21l-4.35-4.35m1.35-5.15a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-          <input
-            v-model="search"
-            type="text"
-            placeholder="Rechercher un outil… (ex: argocd, harbor)"
-            class="search-input"
+      <label class="search">
+        <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path
+            d="M21 21l-4.35-4.35m1.35-5.15a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
           />
-        </div>
-      </header>
+        </svg>
+        <input
+          ref="searchInput"
+          v-model="search"
+          type="search"
+          placeholder="Rechercher un outil"
+          aria-label="Rechercher un outil"
+          @keydown.enter.prevent="openFirstMatch"
+          @keydown.esc="clearSearch"
+        />
+        <kbd v-if="!search" class="kbd">/</kbd>
+        <span v-else-if="firstMatch" class="search-hint">Entrée ouvre {{ firstMatch.name }}</span>
+      </label>
+    </header>
 
-      <main class="content">
-        <p v-if="loadError" class="state-msg error">
+    <div class="layout" :class="{ 'layout--solo': !notifications }">
+      <main class="links">
+        <p v-if="loadError" class="notice notice--error">
           Impossible de charger <code>links.json</code>. Vérifie que le fichier existe dans
           <code>public/links.json</code>.
         </p>
 
-        <p v-else-if="totalLinks === 0" class="state-msg">
+        <p v-else-if="totalLinks === 0" class="notice">
           Aucun lien configuré. Ajoute des entrées dans <code>public/links.json</code>.
         </p>
 
-        <p v-else-if="filteredCategories.length === 0" class="state-msg">
-          Aucun résultat pour « {{ search }} ».
+        <p v-else-if="filteredCategories.length === 0" class="notice">
+          Aucun outil ne correspond à « {{ search }} ». Échap pour effacer.
         </p>
 
-        <section v-for="cat in filteredCategories" :key="cat.name" class="category">
-          <h2 class="category-title">{{ cat.name }}</h2>
+        <section
+          v-for="cat in filteredCategories"
+          :key="cat.name"
+          class="category"
+          :class="{ 'category--wide': cat.links.length > 2 }"
+        >
+          <h2 class="category-title">
+            {{ cat.name }} <span class="count">{{ cat.links.length }}</span>
+          </h2>
           <div class="grid">
             <a
               v-for="link in cat.links"
@@ -269,478 +325,476 @@ function isImageIcon(icon) {
               :href="link.url"
               target="_blank"
               rel="noopener noreferrer"
-              class="card"
-              :style="{ '--accent-color': link.color || '#7c3aed' }"
+              class="tile"
+              :class="{ 'tile--target': link === firstMatch }"
+              :style="{ '--tone': link.color || '#8f98ab' }"
             >
-              <div class="card-icon" :class="{ 'card-icon--image': isImageIcon(link.icon) }">
+              <span class="mark" :class="{ 'mark--image': isImageIcon(link.icon) }">
                 <img
                   v-if="isImageIcon(link.icon)"
                   :src="link.icon"
-                  :alt="link.name"
+                  alt=""
                   loading="lazy"
                 />
-                <svg v-else viewBox="0 0 24 24" width="20" height="20">
-                  <path
-                    d="M9 15 15 9M10 6l.9-.9a4.24 4.24 0 1 1 6 6l-.9.9M14 18l-.9.9a4.24 4.24 0 1 1-6-6l.9-.9"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                </svg>
-              </div>
-              <div class="card-body">
-                <div class="card-name">{{ link.name }}</div>
-                <div v-if="link.description" class="card-desc">{{ link.description }}</div>
-              </div>
-              <svg class="card-arrow" viewBox="0 0 24 24" width="18" height="18">
-                <path
-                  d="M7 17 17 7M8 7h9v9"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
+                <template v-else>{{ link.icon || monogram(link.name) }}</template>
+              </span>
+              <span class="tile-text">
+                <span class="tile-name">{{ link.name }}</span>
+                <span v-if="link.description" class="tile-desc">{{ link.description }}</span>
+                <span class="tile-host">{{ hostOf(link.url) }}</span>
+              </span>
             </a>
-          </div>
-        </section>
-
-        <section
-          v-if="notifications && !search.trim() && alertGroups.length"
-          class="category notifications"
-        >
-          <div class="notif-header">
-            <h2 class="category-title">Notifications Discord</h2>
-            <span v-if="!notifLoading && !notifError" class="notif-summary">
-              {{ mutedCount === 0 ? 'Toutes actives' : `${mutedCount} coupée${mutedCount > 1 ? 's' : ''}` }}
-            </span>
-            <button
-              type="button"
-              class="lock-link"
-              :disabled="notifLoading"
-              @click="loadSilences"
-            >
-              Rafraîchir
-            </button>
-          </div>
-          <p v-if="notifError" class="auth-error notif-error">{{ notifError }}</p>
-
-          <div class="notif-groups">
-            <div v-for="group in alertGroups" :key="group.name" class="notif-group">
-              <h3 class="notif-group-title">{{ group.name }}</h3>
-              <label
-                v-for="alert in group.alerts"
-                :key="alert.name"
-                class="notif-row"
-                :class="{ 'notif-row--muted': silences[alert.name]?.length }"
-              >
-                <div class="card-body">
-                  <div class="notif-name">{{ alert.name }}</div>
-                  <div v-if="alert.description" class="card-desc">{{ alert.description }}</div>
-                </div>
-                <input
-                  type="checkbox"
-                  class="switch"
-                  :checked="!silences[alert.name]?.length"
-                  :disabled="notifLoading || notifBusy[alert.name] || !!notifError"
-                  :aria-label="`Notifications Discord pour ${alert.name}`"
-                  @change="toggleAlert(alert.name)"
-                />
-              </label>
-            </div>
           </div>
         </section>
       </main>
 
-      <footer class="footer">
-        <span>Si tu veux ajouter un lien bah non faut modifier sur le repo.</span>
-        <button v-if="auth" type="button" class="lock-link" @click="lock">Verrouiller</button>
-      </footer>
-    </template>
+      <aside v-if="notifications && alertGroups.length" class="alerts">
+        <div class="alerts-head">
+          <div>
+            <h2 class="alerts-title">Alertes Discord</h2>
+            <p class="alerts-status">
+              <template v-if="notifLoading && !Object.keys(silences).length">Lecture…</template>
+              <template v-else-if="notifError">Hors ligne</template>
+              <template v-else-if="mutedCount === 0">Toutes envoyées</template>
+              <template v-else>
+                {{ mutedCount }} coupée{{ mutedCount > 1 ? 's' : '' }} sur
+                {{ notifications.alerts.length }}
+              </template>
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn-ghost"
+            :disabled="notifLoading"
+            title="Relire l'état depuis Alertmanager"
+            @click="loadSilences"
+          >
+            Actualiser
+          </button>
+        </div>
+
+        <p v-if="notifError" class="error-text alerts-error">{{ notifError }}</p>
+
+        <div v-for="group in alertGroups" :key="group.name" class="alert-group">
+          <h3 class="alert-group-title">{{ group.name }}</h3>
+          <label
+            v-for="alert in group.alerts"
+            :key="alert.name"
+            class="alert-row"
+            :class="{ 'alert-row--muted': silences[alert.name]?.length }"
+          >
+            <span class="alert-text">
+              <span class="alert-name">
+                {{ alert.name }}
+                <span v-if="firing.has(alert.name)" class="firing" title="Alerte en cours">
+                  en cours
+                </span>
+              </span>
+              <span v-if="alert.description" class="alert-desc">{{ alert.description }}</span>
+            </span>
+            <input
+              type="checkbox"
+              class="switch"
+              :checked="!silences[alert.name]?.length"
+              :disabled="notifLoading || notifBusy[alert.name] || !!notifError"
+              :aria-label="`Envoyer ${alert.name} sur Discord`"
+              @change="toggleAlert(alert.name)"
+            />
+          </label>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      <span>Pour ajouter un lien, modifie <code>public/links.json</code> dans le repo.</span>
+      <button v-if="auth" type="button" class="btn-ghost" @click="lock">Verrouiller</button>
+    </footer>
   </div>
 </template>
 
 <style scoped>
-.page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 3rem 1.5rem 4rem;
-}
-
-.hero {
+.boot {
+  padding: 6rem 1rem;
   text-align: center;
-  margin-bottom: 3rem;
+  color: var(--dim);
 }
 
-.hero h1 {
-  font-size: clamp(2rem, 5vw, 2.75rem);
-  margin: 0 0 0.5rem;
-  background: linear-gradient(120deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
+/* ---------- Structure ---------- */
 
-.subtitle {
-  color: var(--text-dim);
-  margin: 0 0 2rem;
-  font-size: 1.05rem;
-}
-
-.search-wrap {
-  position: relative;
-  max-width: 480px;
+.shell {
+  max-width: 1280px;
   margin: 0 auto;
+  padding: 2.5rem 1.5rem 3rem;
+}
+
+.topbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem 2rem;
+  flex-wrap: wrap;
+  padding-bottom: 1.75rem;
+  margin-bottom: 2rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.5vw, 3rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  margin: 0;
+  color: var(--text);
+}
+
+.tagline {
+  margin: 0.6rem 0 0;
+  color: var(--dim);
+  font-size: 1rem;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.layout--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Recherche ---------- */
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 380px;
+  min-width: min(100%, 260px);
 }
 
 .search-icon {
   position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-dim);
+  left: 0.9rem;
+  color: var(--dim);
   pointer-events: none;
 }
 
-.search-input {
+.search input,
+.field {
   width: 100%;
-  padding: 0.85rem 1rem 0.85rem 2.6rem;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-soft);
+  padding: 0.8rem 1rem 0.8rem 2.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
   color: var(--text);
-  font-size: 1rem;
+  font: inherit;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.search-input::placeholder {
-  color: var(--text-dim);
+.search input::-webkit-search-cancel-button {
+  display: none;
 }
 
-.search-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.25);
+.search input::placeholder,
+.field::placeholder {
+  color: var(--dim);
 }
 
-.state-msg {
+.search input:focus,
+.field:focus {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 22%, transparent);
+}
+
+.kbd {
+  position: absolute;
+  right: 0.7rem;
+  min-width: 1.5rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--dim);
+  font: inherit;
+  font-size: 0.8rem;
   text-align: center;
-  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.search-hint {
+  position: absolute;
+  right: 0.8rem;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.78rem;
+  color: var(--signal);
+  pointer-events: none;
+}
+
+/* ---------- Liens ---------- */
+
+.notice {
+  color: var(--dim);
   padding: 2rem 0;
 }
 
-.state-msg.error {
-  color: #f87171;
+.notice--error {
+  color: var(--danger);
 }
 
-.state-msg code {
-  background: var(--bg-soft);
-  padding: 0.15rem 0.4rem;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+.notice code,
+.footer code {
+  font-size: 0.9em;
+  background: var(--surface);
+  padding: 0.1rem 0.35rem;
+  border-radius: 5px;
+  border: 1px solid var(--line);
 }
 
-.category {
-  margin-bottom: 2.5rem;
+/* Les petites catégories se rangent par deux, les grosses prennent toute la largeur */
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 2.25rem 1.5rem;
+  align-items: start;
+}
+
+.links > .notice,
+.category--wide {
+  grid-column: 1 / -1;
+}
+
+.category:not(.category--wide) .grid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .category-title {
-  font-size: 0.85rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-dim);
-  margin: 0 0 1rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
   font-weight: 700;
+  margin: 0 0 0.85rem;
+}
+
+.count {
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--dim);
 }
 
 .grid {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 0.6rem;
 }
 
-.card {
+.tile {
   display: flex;
   align-items: flex-start;
-  gap: 0.9rem;
-  padding: 1.1rem 1.2rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease,
-    box-shadow 0.15s ease;
-  position: relative;
-  overflow: hidden;
+  gap: 0.8rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--tone);
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
-.card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--accent-color);
-  opacity: 0;
-  transition: opacity 0.15s ease;
+.tile:hover,
+.tile:focus-visible {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--tone) 60%, var(--line));
+  border-left-color: var(--tone);
+  outline: none;
 }
 
-.card:hover {
-  transform: translateY(-3px);
-  background: var(--card-hover);
-  border-color: var(--accent-color);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6);
+.tile--target {
+  border-color: var(--signal);
+  border-left-color: var(--signal);
+  background: var(--surface-2);
 }
 
-.card:hover::before {
-  opacity: 0.06;
-}
-
-.card-icon {
-  width: 2.6rem;
-  height: 2.6rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
+.mark {
+  width: 2.4rem;
+  height: 2.4rem;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--accent-color) 16%, transparent);
-  color: var(--accent-color);
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone) 22%, var(--surface));
+  color: color-mix(in srgb, var(--tone) 55%, white);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.95rem;
+  text-transform: capitalize;
 }
 
-.card-icon--image {
+.mark--image {
   background: #fff;
-  padding: 6px;
+  padding: 5px;
 }
 
-.card-icon--image img {
+.mark--image img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
-.card-body {
+.tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tile-name {
+  font-weight: 600;
+  font-size: 0.98rem;
+  line-height: 1.25;
+}
+
+.tile-desc {
+  font-size: 0.84rem;
+  color: var(--dim);
+  line-height: 1.35;
+}
+
+.tile-host {
+  font-size: 0.76rem;
+  color: color-mix(in srgb, var(--dim) 75%, var(--bg));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Alertes ---------- */
+
+.alerts {
+  position: sticky;
+  top: 1.5rem;
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+  padding: 1.1rem 1.1rem 0.4rem;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+@media (max-width: 960px) {
+  .alerts {
+    position: static;
+    max-height: none;
+  }
+}
+
+.alerts-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.alerts-title {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.alerts-status {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--dim);
+}
+
+.alerts-error {
+  margin: 0 0 0.75rem;
+}
+
+.alert-group {
+  padding: 0.6rem 0 0.2rem;
+  border-top: 1px solid var(--line);
+}
+
+.alert-group-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--dim);
+  margin: 0 0 0.2rem;
+}
+
+.alert-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+
+.alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
   min-width: 0;
   flex: 1;
 }
 
-.card-name {
+.alert-name {
+  font-size: 0.9rem;
   font-weight: 600;
-  font-size: 1.02rem;
-  margin-bottom: 0.15rem;
-}
-
-.card-desc {
-  font-size: 0.85rem;
-  color: var(--text-dim);
-  overflow-wrap: break-word;
-  line-height: 1.35;
-}
-
-.card-arrow {
-  color: var(--text-dim);
-  opacity: 0;
-  transform: translate(-4px, 4px);
-  transition: opacity 0.15s ease, transform 0.15s ease;
-  flex-shrink: 0;
-}
-
-.card:hover .card-arrow {
-  opacity: 1;
-  transform: translate(0, 0);
-  color: var(--accent-color);
-}
-
-.footer {
-  text-align: center;
-  margin-top: 3rem;
-  color: var(--text-dim);
-  font-size: 0.85rem;
-}
-
-.footer code {
-  background: var(--bg-soft);
-  padding: 0.15rem 0.4rem;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-}
-
-.footer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.lock-link {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  padding: 0.35rem 0.9rem;
-  border-radius: 8px;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-
-.lock-link:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.loading-msg {
-  padding-top: 4rem;
-}
-
-.lock-screen {
-  min-height: 70vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lock-card {
-  width: 100%;
-  max-width: 360px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.9rem;
-  padding: 2.5rem 2rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  text-align: center;
-}
-
-.lock-icon {
-  width: 3.2rem;
-  height: 3.2rem;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.lock-title {
-  font-size: 1.5rem;
-  margin: 0;
-  background: linear-gradient(120deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-weight: 800;
-}
-
-.lock-subtitle {
-  color: var(--text-dim);
-  font-size: 0.95rem;
-  margin: 0;
-}
-
-.lock-card .search-input {
-  padding: 0.85rem 1rem;
-}
-
-.unlock-btn {
-  width: 100%;
-  padding: 0.75rem;
-  border-radius: 10px;
-  border: none;
-  background: linear-gradient(120deg, var(--accent), var(--accent-2));
-  color: #fff;
-  font-weight: 600;
-  font-size: 0.95rem;
-  cursor: pointer;
-  text-align: center;
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-.unlock-btn:hover {
-  opacity: 0.9;
-  transform: translateY(-1px);
-}
-
-.notif-header {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.notif-header .category-title {
-  margin: 0;
-}
-
-.notif-summary {
-  color: var(--text-dim);
-  font-size: 0.8rem;
-  margin-right: auto;
-}
-
-.notif-error {
-  margin-bottom: 1rem;
-}
-
-.notif-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: 1rem;
-}
-
-.notif-group {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 0.9rem 1rem 0.4rem;
-}
-
-.notif-group-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-dim);
-  margin: 0 0 0.4rem;
-}
-
-.notif-row {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  padding: 0.6rem 0;
-  border-top: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.notif-group-title + .notif-row {
-  border-top: none;
-}
-
-.notif-name {
-  font-weight: 600;
-  font-size: 0.92rem;
   overflow-wrap: anywhere;
 }
 
-.notif-row--muted .card-body {
-  opacity: 0.5;
+.alert-desc {
+  font-size: 0.8rem;
+  color: var(--dim);
+  line-height: 1.3;
+}
+
+.alert-row--muted .alert-name {
+  color: var(--dim);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--dim) 60%, transparent);
+}
+
+.firing {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: 1px;
+  text-decoration: none;
 }
 
 .switch {
   appearance: none;
   flex-shrink: 0;
-  width: 2.4rem;
-  height: 1.35rem;
+  width: 2.3rem;
+  height: 1.3rem;
+  margin: 0;
   border-radius: 999px;
-  background: var(--border);
+  background: var(--line);
   position: relative;
   cursor: pointer;
-  margin: 0;
   transition: background 0.15s ease;
 }
 
@@ -749,34 +803,132 @@ function isImageIcon(icon) {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: calc(1.35rem - 6px);
-  height: calc(1.35rem - 6px);
+  width: calc(1.3rem - 6px);
+  height: calc(1.3rem - 6px);
   border-radius: 50%;
-  background: #fff;
+  background: var(--text);
   transition: transform 0.15s ease;
 }
 
 .switch:checked {
-  background: linear-gradient(120deg, var(--accent), var(--accent-2));
+  background: var(--signal);
 }
 
 .switch:checked::after {
-  transform: translateX(1.05rem);
+  background: var(--bg);
+  transform: translateX(1rem);
 }
 
 .switch:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .switch:focus-visible {
-  outline: 2px solid var(--accent-2);
+  outline: 2px solid var(--signal);
   outline-offset: 2px;
 }
 
-.auth-error {
-  color: #f87171;
+/* ---------- Boutons, footer ---------- */
+
+.btn-ghost {
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--dim);
+  padding: 0.35rem 0.8rem;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-ghost:hover:not(:disabled),
+.btn-ghost:focus-visible {
+  border-color: var(--signal);
+  color: var(--text);
+  outline: none;
+}
+
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 0.8rem;
+  border-radius: 10px;
+  border: none;
+  background: var(--signal);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-primary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.error-text {
+  color: var(--danger);
   font-size: 0.85rem;
   margin: 0;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 0.85rem;
+}
+
+/* ---------- Écran de verrouillage ---------- */
+
+.lock-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.lock-card {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.lock-card .brand {
+  font-size: 2.4rem;
+}
+
+.lock-hint {
+  margin: 0 0 0.5rem;
+  color: var(--dim);
+}
+
+.lock-card .field {
+  padding-left: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }
 </style>

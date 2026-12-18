@@ -1,14 +1,16 @@
 :root {
   color-scheme: dark;
-  --bg: #0f1115;
-  --bg-soft: #161922;
-  --card: #1b1f2a;
-  --card-hover: #232838;
-  --border: #2a2f3d;
-  --text: #e8eaf0;
-  --text-dim: #9aa1b2;
-  --accent: #7c3aed;
-  --accent-2: #06b6d4;
+  --bg: #121722;
+  --surface: #19202e;
+  --surface-2: #212a3c;
+  --line: #2b3547;
+  --text: #ebe8e1;
+  --dim: #939bab;
+  --signal: #f2b33d;
+  --danger: #ff7a66;
+
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -22,18 +24,11 @@
 
 html,
 body {
-  margin: 0;
-  padding: 0;
-}
-
-body {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at 15% 0%, rgba(124, 58, 237, 0.18), transparent 40%),
-    radial-gradient(circle at 85% 20%, rgba(6, 182, 212, 0.14), transparent 45%),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-body);
+  font-size: 15px;
 }
 
 #app {
@@ -46,8 +41,8 @@ a {
 }
 
 ::selection {
-  background: var(--accent);
-  color: #fff;
+  background: var(--signal);
+  color: var(--bg);
 }
 
 ::-webkit-scrollbar {
