@@ -155,3 +155,20 @@ La section « Alertes offres VIE/VIA » gère les alertes Discord de [vie-via-so
 Le nginx de l'image relaie `/vievia/alerts…` et `/vievia/offers/facets` vers `VIEVIA_API_URL` (par défaut `http://vie-via-api.vie-via-prod.svc.cluster.local:4100`) en ajoutant `Authorization: Bearer $VIEVIA_ADMIN_TOKEN` : la page n'a pas de jeton à saisir, et aucune autre route de l'API n'est relayée. `VIEVIA_ADMIN_TOKEN` doit valoir l'`ADMIN_TOKEN` de l'API vie-via (Secret `vie-via-alerts` en prod). En dev : `VIEVIA_API_URL=http://localhost:4100 VIEVIA_ADMIN_TOKEN=… npm run dev`.
 
 ⚠️ Comme pour Alertmanager, l'accès n'est protégé que par l'allowlist Tailscale de l'ingress.
+
+### État du VPS
+
+Le bloc « État du VPS » en haut de page résume la santé du serveur à partir de Prometheus : CPU, mémoire, disque `/`, charge, réseau, pods (kube-state-metrics), cibles Prometheus, alertes en cours, expiration des certificats TLS et uptime, avec des mini-graphes CPU/mémoire sur 6 h. Un voyant global passe à l'orange (à surveiller) ou au rouge (problème) selon des seuils simples (CPU/mémoire ≥ 85 %, disque ≥ 80 %, charge ≥ 1 par cœur, cible injoignable, certificat < 14 jours…). Rafraîchi toutes les 30 s, en pause quand l'onglet est masqué.
+
+```json
+{
+  "health": {
+    "enabled": true,
+    "prometheusPath": "/prometheus",
+    "grafanaUrl": "https://monitor.kirby.love",
+    "refreshSeconds": 30
+  }
+}
+```
+
+Le nginx de l'image relaie uniquement `GET /prometheus/api/v1/query` et `query_range` vers `PROMETHEUS_URL` (par défaut `http://prometheus.monitoring-prod.svc.cluster.local:9090`) : lecture seule, protégée comme le reste par l'allowlist Tailscale. En dev : `PROMETHEUS_URL=http://localhost:9090 npm run dev`.

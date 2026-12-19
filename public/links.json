@@ -81,6 +81,12 @@
       }
     ]
   },
+  "health": {
+    "enabled": true,
+    "prometheusPath": "/prometheus",
+    "grafanaUrl": "https://monitor.kirby.love",
+    "refreshSeconds": 30
+  },
   "offerAlerts": {
     "enabled": true,
     "apiPath": "/vievia"
