@@ -5,15 +5,23 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   plugins: [vue()],
   server: {
-    // En dev : ALERTMANAGER_URL=http://localhost:9093 npm run dev
-    proxy: process.env.ALERTMANAGER_URL
-      ? {
-          '/alertmanager': {
-            target: process.env.ALERTMANAGER_URL,
-            changeOrigin: true,
-            rewrite: (path) => path.replace(/^\/alertmanager/, ''),
-          },
-        }
-      : undefined,
+    // En dev : ALERTMANAGER_URL=http://localhost:9093 VIEVIA_API_URL=http://localhost:4100 VIEVIA_ADMIN_TOKEN=… npm run dev
+    proxy: {
+      ...(process.env.ALERTMANAGER_URL && {
+        '/alertmanager': {
+          target: process.env.ALERTMANAGER_URL,
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/alertmanager/, ''),
+        },
+      }),
+      ...(process.env.VIEVIA_API_URL && {
+        '/vievia': {
+          target: process.env.VIEVIA_API_URL,
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/vievia/, ''),
+          headers: { Authorization: `Bearer ${process.env.VIEVIA_ADMIN_TOKEN ?? ''}` },
+        },
+      }),
+    },
   },
 })
