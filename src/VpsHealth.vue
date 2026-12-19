@@ -6,9 +6,18 @@ const props = defineProps({
   prometheusPath: { type: String, default: '/prometheus' },
   grafanaUrl: { type: String, default: '' },
   refreshSeconds: { type: Number, default: 30 },
+  // Alertes qui concernent le serveur lui-même ; les autres (applications) ne passent qu'en orange.
+  infraAlerts: { type: Array, default: null },
 })
 
-const ROOT_FS = 'mountpoint="/",fstype!~"tmpfs|overlay"'
+// Règles des groupes node, workloads, backups et certificates de Prometheus (Gitops, monitoring-prod)
+const DEFAULT_INFRA_ALERTS = [
+  'NodeMemoryHigh', 'NodeDiskLow', 'TargetDown', 'PodCrashLooping', 'PodNotRunning', 'DeploymentUnavailable',
+  'BackupTooOld', 'BackupNeverSucceeded', 'BackupJobFailed', 'CertificateExpiringSoon',
+]
+const MAX_ALERT_NAMES = 2
+
+const ROOT_FS ='mountpoint="/",fstype!~"tmpfs|overlay"'
 const NET_DEVICES = 'device!~"lo|veth.*|cni.*|flannel.*|cali.*|docker.*|br-.*|tunl.*|kube-.*"'
 
 // Requêtes instantanées : une valeur numérique chacune (null si la métrique n'existe pas).
@@ -29,7 +38,6 @@ const QUERIES = {
   deploysDown: 'count(kube_deployment_status_replicas_unavailable > 0) or vector(0)',
   targetsUp: 'sum(up)',
   targets: 'count(up)',
-  firing: 'count(ALERTS{alertstate="firing"}) or vector(0)',
   certDays: 'min(certmanager_certificate_expiration_timestamp_seconds - time()) / 86400',
 }
 
@@ -40,6 +48,7 @@ const RANGE_STEP = 300
 
 const values = ref({})
 const series = ref({})
+const alerts = ref(null)
 const error = ref('')
 const loading = ref(true)
 const updatedAt = ref(null)
@@ -65,11 +74,24 @@ async function range(query) {
   return (body.data?.result?.[0]?.values ?? []).map(([, v]) => Number(v)).filter(Number.isFinite)
 }
 
+// Alertes en cours, une entrée par nom (la plus grave si une règle se déclenche plusieurs fois)
+async function firingAlerts() {
+  const res = await fetch(`${base()}/query?query=${encodeURIComponent('ALERTS{alertstate="firing"}')}`)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const byName = new Map()
+  for (const { metric } of (await res.json()).data?.result ?? []) {
+    const critical = metric.severity === 'critical' || byName.get(metric.alertname)?.critical
+    byName.set(metric.alertname, { name: metric.alertname, critical })
+  }
+  return [...byName.values()]
+}
+
 async function refresh() {
   if (document.hidden) return
   try {
     const entries = await Promise.all(Object.entries(QUERIES).map(async ([key, q]) => [key, await instant(q)]))
     const ranges = await Promise.all(Object.entries(RANGE_QUERIES).map(async ([key, q]) => [key, await range(q)]))
+    alerts.value = await firingAlerts()
     values.value = Object.fromEntries(entries)
     series.value = Object.fromEntries(ranges)
     error.value = ''
@@ -123,6 +145,27 @@ function level(v, warn, crit, lowerIsWorse = false) {
   return v >= crit ? 'crit' : v >= warn ? 'warn' : 'ok'
 }
 
+// Une alerte d'infrastructure critique met le VPS en rouge ; une alerte d'application seulement en orange.
+const alertsTile = computed(() => {
+  const list = alerts.value
+  if (list == null) return { key: 'alerts', label: 'Alertes', value: '—', detail: '', state: 'unknown' }
+  if (!list.length) return { key: 'alerts', label: 'Alertes', value: 'aucune', detail: 'rien en cours', state: 'ok' }
+  const infra = new Set(props.infraAlerts ?? DEFAULT_INFRA_ALERTS)
+  const sorted = [...list].sort((a, b) => Number(infra.has(b.name)) - Number(infra.has(a.name)) || Number(b.critical) - Number(a.critical))
+  const names = sorted.map((a) => a.name)
+  const extra = names.length - MAX_ALERT_NAMES
+  return {
+    key: 'alerts',
+    label: 'Alertes',
+    value: `${list.length} en cours`,
+    detail: names.slice(0, MAX_ALERT_NAMES).join(', ') + (extra > 0 ? ` +${extra}` : ''),
+    title: names.join('\n'),
+    state: list.some((a) => infra.has(a.name) && a.critical) ? 'crit' : 'warn',
+    // Pour le résumé : « alertes appli » quand aucune ne touche le serveur
+    summary: list.some((a) => infra.has(a.name)) ? 'alertes' : 'alertes applicatives',
+  }
+})
+
 const tiles = computed(() => {
   const v = values.value
   const loadPerCore = v.load != null && v.cores ? v.load / v.cores : null
@@ -137,7 +180,7 @@ const tiles = computed(() => {
     { key: 'net', label: 'Réseau', value: `↓ ${bytes(v.netIn, true)}`, detail: `↑ ${bytes(v.netOut, true)}`, state: v.netIn == null ? 'unknown' : 'ok' },
     { key: 'pods', label: 'Pods', value: v.podsRunning == null ? '—' : `${v.podsRunning} actifs`, detail: podIssues == null ? '' : podIssues ? `${podIssues} en difficulté` : 'aucun en difficulté', state: podIssues == null ? 'unknown' : podIssues ? 'warn' : 'ok' },
     { key: 'targets', label: 'Cibles Prometheus', value: v.targets == null ? '—' : `${v.targetsUp}/${v.targets}`, detail: targetsDown ? `${targetsDown} injoignable${targetsDown > 1 ? 's' : ''}` : 'toutes joignables', state: targetsDown == null ? 'unknown' : targetsDown ? 'warn' : 'ok' },
-    { key: 'alerts', label: 'Alertes', value: v.firing == null ? '—' : v.firing ? `${v.firing} en cours` : 'aucune', detail: 'Prometheus', state: v.firing == null ? 'unknown' : v.firing ? 'crit' : 'ok' },
+    alertsTile.value,
     { key: 'certs', label: 'Certificats TLS', value: v.certDays == null ? '—' : `${Math.floor(v.certDays)} j`, detail: 'avant le premier à expirer', state: level(v.certDays, 14, 3, true) },
     { key: 'uptime', label: 'Allumé depuis', value: duration(v.uptime), detail: '', state: v.uptime == null ? 'unknown' : 'ok' },
   ]
@@ -147,7 +190,7 @@ const overall = computed(() => {
   if (error.value) return { state: 'crit', label: 'Prometheus injoignable' }
   if (loading.value) return { state: 'unknown', label: 'Lecture…' }
   const states = tiles.value.map((t) => t.state)
-  const bad = tiles.value.filter((t) => t.state === 'crit' || t.state === 'warn').map((t) => t.label.toLowerCase())
+  const bad = tiles.value.filter((t) => t.state === 'crit' || t.state === 'warn').map((t) => t.summary ?? t.label.toLowerCase())
   if (states.includes('crit')) return { state: 'crit', label: `Problème : ${bad.join(', ')}` }
   if (states.includes('warn')) return { state: 'warn', label: `À surveiller : ${bad.join(', ')}` }
   return { state: 'ok', label: 'Tout va bien' }
@@ -184,7 +227,7 @@ const updatedLabel = computed(() =>
     </div>
 
     <div class="health-grid">
-      <div v-for="tile in tiles" :key="tile.key" class="metric" :class="`metric--${tile.state}`">
+      <div v-for="tile in tiles" :key="tile.key" class="metric" :class="`metric--${tile.state}`" :title="tile.title">
         <span class="metric-label">{{ tile.label }}</span>
         <span class="metric-value">{{ tile.value }}</span>
         <span v-if="tile.detail" class="metric-detail">{{ tile.detail }}</span>
