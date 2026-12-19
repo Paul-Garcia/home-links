@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import OfferAlerts from './OfferAlerts.vue'
+import VpsHealth from './VpsHealth.vue'
 
 const AUTH_STORAGE_KEY = 'home-links-unlocked'
 // Signature des silences posés depuis cette page, pour ne jamais toucher aux silences créés à la main
@@ -21,6 +22,7 @@ const authError = ref(false)
 
 const notifications = ref(null)
 const offerAlerts = ref(null)
+const health = ref(null)
 // alertname -> ids des silences actifs posés par home-links
 const silences = ref({})
 const notifLoading = ref(false)
@@ -47,6 +49,7 @@ async function loadLinks() {
     auth.value = data.auth?.enabled ? data.auth : null
     notifications.value = data.notifications?.enabled ? data.notifications : null
     offerAlerts.value = data.offerAlerts?.enabled ? data.offerAlerts : null
+    health.value = data.health?.enabled ? data.health : null
 
     if (auth.value) {
       unlocked.value = localStorage.getItem(AUTH_STORAGE_KEY) === auth.value.passwordHash
@@ -296,6 +299,13 @@ function isImageIcon(icon) {
         <span v-else-if="firstMatch" class="search-hint">Entrée ouvre {{ firstMatch.name }}</span>
       </label>
     </header>
+
+    <VpsHealth
+      v-if="health"
+      :prometheus-path="health.prometheusPath"
+      :grafana-url="health.grafanaUrl"
+      :refresh-seconds="health.refreshSeconds"
+    />
 
     <div class="layout" :class="{ 'layout--solo': !notifications }">
       <main class="links">

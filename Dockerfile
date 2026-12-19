@@ -15,6 +15,7 @@ FROM nginx:1.27-alpine AS runtime
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 ENV ALERTMANAGER_URL=http://alertmanager.monitoring-prod.svc.cluster.local:9093
+ENV PROMETHEUS_URL=http://prometheus.monitoring-prod.svc.cluster.local:9090
 ENV VIEVIA_API_URL=http://vie-via-api.vie-via-prod.svc.cluster.local:4100
 # Fourni par un Secret en prod ; défini vide ici pour que envsubst le remplace toujours
 ENV VIEVIA_ADMIN_TOKEN=
