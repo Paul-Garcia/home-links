@@ -152,7 +152,7 @@ La section « Alertes offres VIE/VIA » gère les alertes Discord de [vie-via-so
 }
 ```
 
-Le nginx de l'image relaie `/vievia/alerts…`, `/vievia/offers/facets` et `/vievia/session` (utilisé par l'extension vie-via pour transmettre la session Business France) vers `VIEVIA_API_URL` (par défaut `http://vie-via-api.vie-via-prod.svc.cluster.local:4100`) en ajoutant `Authorization: Bearer $VIEVIA_ADMIN_TOKEN` : la page n'a pas de jeton à saisir, et aucune autre route de l'API n'est relayée. `VIEVIA_ADMIN_TOKEN` doit valoir l'`ADMIN_TOKEN` de l'API vie-via (Secret `vie-via-alerts` en prod). En dev : `VIEVIA_API_URL=http://localhost:4100 VIEVIA_ADMIN_TOKEN=… npm run dev`.
+Le nginx de l'image relaie `/vievia/alerts…`, `/vievia/offers/facets` `/vievia/session` (utilisé par l'extension vie-via pour transmettre la session Business France), `/vievia/mcp` et `/vievia/cvs…` (serveur MCP de candidature pour Claude, CV) vers `VIEVIA_API_URL` (par défaut `http://vie-via-api.vie-via-prod.svc.cluster.local:4100`) en ajoutant `Authorization: Bearer $VIEVIA_ADMIN_TOKEN` : la page n'a pas de jeton à saisir, et aucune autre route de l'API n'est relayée. `VIEVIA_ADMIN_TOKEN` doit valoir l'`ADMIN_TOKEN` de l'API vie-via (Secret `vie-via-alerts` en prod). En dev : `VIEVIA_API_URL=http://localhost:4100 VIEVIA_ADMIN_TOKEN=… npm run dev`.
 
 ⚠️ Comme pour Alertmanager, l'accès n'est protégé que par l'allowlist Tailscale de l'ingress.
 
