@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import OfferAlerts from './OfferAlerts.vue'
 
 const AUTH_STORAGE_KEY = 'home-links-unlocked'
 // Signature des silences posés depuis cette page, pour ne jamais toucher aux silences créés à la main
@@ -19,6 +20,7 @@ const passwordInput = ref('')
 const authError = ref(false)
 
 const notifications = ref(null)
+const offerAlerts = ref(null)
 // alertname -> ids des silences actifs posés par home-links
 const silences = ref({})
 const notifLoading = ref(false)
@@ -44,6 +46,7 @@ async function loadLinks() {
     categories.value = data.categories ?? []
     auth.value = data.auth?.enabled ? data.auth : null
     notifications.value = data.notifications?.enabled ? data.notifications : null
+    offerAlerts.value = data.offerAlerts?.enabled ? data.offerAlerts : null
 
     if (auth.value) {
       unlocked.value = localStorage.getItem(AUTH_STORAGE_KEY) === auth.value.passwordHash
@@ -404,6 +407,8 @@ function isImageIcon(icon) {
         </div>
       </aside>
     </div>
+
+    <OfferAlerts v-if="offerAlerts" :api-path="offerAlerts.apiPath" />
 
     <footer class="footer">
       <span>Pour ajouter un lien, modifie <code>public/links.json</code> dans le repo.</span>

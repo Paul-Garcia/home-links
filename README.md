@@ -141,3 +141,17 @@ Couper une alerte crée un **silence** Alertmanager (`alertname=<name>`, signé 
 Le nginx de l'image relaie `/alertmanager/api/v2/` vers `ALERTMANAGER_URL` (par défaut `http://alertmanager.monitoring-prod.svc.cluster.local:9093`). En dev : `ALERTMANAGER_URL=http://localhost:9093 npm run dev`.
 
 ⚠️ L'API d'Alertmanager n'est protégée que par l'allowlist Tailscale de l'ingress (le mot de passe de la page est purement côté navigateur).
+
+### Alertes offres VIE/VIA
+
+La section « Alertes offres VIE/VIA » gère les alertes Discord de [vie-via-sorter](https://github.com/Paul-Garcia/vie-via-sorter) : filtres (mots-clés, pays, VIE/VIA, indemnité et pouvoir d'achat minimum), salon Discord par alerte, pause, test et suppression. Après chaque collecte, l'API vie-via poste les nouvelles offres qui correspondent.
+
+```json
+{
+  "offerAlerts": { "enabled": true, "apiPath": "/vievia" }
+}
+```
+
+Le nginx de l'image relaie `/vievia/alerts…` et `/vievia/offers/facets` vers `VIEVIA_API_URL` (par défaut `http://vie-via-api.vie-via-prod.svc.cluster.local:4100`) en ajoutant `Authorization: Bearer $VIEVIA_ADMIN_TOKEN` : la page n'a pas de jeton à saisir, et aucune autre route de l'API n'est relayée. `VIEVIA_ADMIN_TOKEN` doit valoir l'`ADMIN_TOKEN` de l'API vie-via (Secret `vie-via-alerts` en prod). En dev : `VIEVIA_API_URL=http://localhost:4100 VIEVIA_ADMIN_TOKEN=… npm run dev`.
+
+⚠️ Comme pour Alertmanager, l'accès n'est protégé que par l'allowlist Tailscale de l'ingress.
