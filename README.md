@@ -160,6 +160,8 @@ Le nginx de l'image relaie `/vievia/alerts…` et `/vievia/offers/facets` vers `
 
 Le bloc « État du VPS » en haut de page résume la santé du serveur à partir de Prometheus : CPU, mémoire, disque `/`, charge, réseau, pods (kube-state-metrics), cibles Prometheus, alertes en cours, expiration des certificats TLS et uptime, avec des mini-graphes CPU/mémoire sur 6 h. Un voyant global passe à l'orange (à surveiller) ou au rouge (problème) selon des seuils simples (CPU/mémoire ≥ 85 %, disque ≥ 80 %, charge ≥ 1 par cœur, cible injoignable, certificat < 14 jours…). Rafraîchi toutes les 30 s, en pause quand l'onglet est masqué.
 
+La tuile « Alertes » liste les alertes Prometheus en cours (toutes au survol). Seules les alertes d'infrastructure critiques passent le voyant au rouge ; celles des applications (Chuchu…) le passent à l'orange (« alertes applicatives »). Les alertes d'infrastructure sont par défaut celles des groupes `node`, `workloads`, `backups` et `certificates` ; la liste se remplace par `"infraAlerts": ["NodeMemoryHigh", …]` dans le bloc `health`.
+
 ```json
 {
   "health": {

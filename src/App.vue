@@ -305,6 +305,7 @@ function isImageIcon(icon) {
       :prometheus-path="health.prometheusPath"
       :grafana-url="health.grafanaUrl"
       :refresh-seconds="health.refreshSeconds"
+      :infra-alerts="health.infraAlerts"
     />
 
     <div class="layout" :class="{ 'layout--solo': !notifications }">
