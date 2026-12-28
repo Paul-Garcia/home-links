@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import OfferAlerts from './OfferAlerts.vue'
+import UmamiStats from './UmamiStats.vue'
 import VpsHealth from './VpsHealth.vue'
 
 const AUTH_STORAGE_KEY = 'home-links-unlocked'
@@ -23,6 +24,7 @@ const authError = ref(false)
 const notifications = ref(null)
 const offerAlerts = ref(null)
 const health = ref(null)
+const analytics = ref(null)
 // alertname -> ids des silences actifs posés par home-links
 const silences = ref({})
 const notifLoading = ref(false)
@@ -59,6 +61,7 @@ async function loadLinks() {
     feedback.value = data.feedback?.enabled ? data.feedback : null
     offerAlerts.value = data.offerAlerts?.enabled ? data.offerAlerts : null
     health.value = data.health?.enabled ? data.health : null
+    analytics.value = data.analytics?.enabled ? data.analytics : null
 
     if (auth.value) {
       unlocked.value = localStorage.getItem(AUTH_STORAGE_KEY) === auth.value.passwordHash
@@ -368,6 +371,14 @@ function isImageIcon(icon) {
       :grafana-url="health.grafanaUrl"
       :refresh-seconds="health.refreshSeconds"
       :infra-alerts="health.infraAlerts"
+    />
+
+    <UmamiStats
+      v-if="analytics"
+      :api-path="analytics.apiPath"
+      :dashboard-url="analytics.dashboardUrl"
+      :refresh-seconds="analytics.refreshSeconds"
+      :websites="analytics.websites"
     />
 
     <div class="layout" :class="{ 'layout--solo': !notifications }">

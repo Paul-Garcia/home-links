@@ -186,3 +186,23 @@ La section « Retours Odds » liste les suggestions et les bugs envoyés depuis 
 ```
 
 nginx relaie `/odds/api/v1/feedback` (GET uniquement) vers `ODDS_API_URL` et ajoute lui-même `Authorization: Bearer $ODDS_ADMIN_TOKEN` : le jeton ne passe jamais par le navigateur. Il doit être identique à `ADMIN_TOKEN` d'odds-api (Secret `odds-admin` dans Gitops). Sans jeton, odds-api répond 404 et la page l'indique.
+
+### Audience (Umami)
+
+Le bloc « Audience » affiche, pour chaque site suivi par Umami : visiteurs en ligne, visiteurs et vues sur la période (24 h, 7 jours ou 30 jours) avec l'évolution par rapport à la période précédente, durée moyenne de visite, courbe des visiteurs et page la plus vue. Un clic sur un site ouvre son tableau de bord Umami.
+
+```json
+{
+  "analytics": {
+    "enabled": true,
+    "apiPath": "/umami/api",
+    "dashboardUrl": "https://umami.kirby.love",
+    "refreshSeconds": 300,
+    "websites": ["<id Umami>"]
+  }
+}
+```
+
+`websites` est optionnel : sans lui, tous les sites sont affichés, triés par nombre de visiteurs.
+
+nginx relaie uniquement les lectures `GET /umami/api/websites` et `/umami/api/websites/<id>/(stats|active|pageviews|metrics)` vers `UMAMI_URL`, en ajoutant `Authorization: Bearer $UMAMI_TOKEN`. Le jeton s'obtient avec `POST /api/auth/login` sur Umami ; en prod il vient du Secret `umami-home-links`.

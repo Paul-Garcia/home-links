@@ -92,6 +92,12 @@
     "grafanaUrl": "https://monitor.kirby.love",
     "refreshSeconds": 30
   },
+  "analytics": {
+    "enabled": true,
+    "apiPath": "/umami/api",
+    "dashboardUrl": "https://umami.kirby.love",
+    "refreshSeconds": 300
+  },
   "offerAlerts": {
     "enabled": true,
     "apiPath": "/vievia"

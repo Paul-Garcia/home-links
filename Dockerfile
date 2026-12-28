@@ -22,6 +22,9 @@ ENV PROMETHEUS_URL=http://prometheus.monitoring-prod.svc.cluster.local:9090
 ENV VIEVIA_API_URL=http://vie-via-api.vie-via-prod.svc.cluster.local:4100
 # Fourni par un Secret en prod ; défini vide ici pour que envsubst le remplace toujours
 ENV VIEVIA_ADMIN_TOKEN=
+ENV UMAMI_URL=http://umami.umami-prod.svc.cluster.local
+# Jeton d'API Umami (POST /api/auth/login) ; fourni par le Secret umami-home-links en prod
+ENV UMAMI_TOKEN=
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
