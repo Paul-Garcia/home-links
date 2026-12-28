@@ -32,6 +32,14 @@ const notifBusy = ref({})
 const firing = ref(new Set())
 const searchInput = ref(null)
 
+const FEEDBACK_PREVIEW = 8
+const feedback = ref(null)
+const feedbackItems = ref([])
+const feedbackKind = ref('suggestion')
+const feedbackLoading = ref(false)
+const feedbackError = ref('')
+const feedbackExpanded = ref(false)
+
 async function sha256Hex(text) {
   const bytes = new TextEncoder().encode(text)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -48,6 +56,7 @@ async function loadLinks() {
     categories.value = data.categories ?? []
     auth.value = data.auth?.enabled ? data.auth : null
     notifications.value = data.notifications?.enabled ? data.notifications : null
+    feedback.value = data.feedback?.enabled ? data.feedback : null
     offerAlerts.value = data.offerAlerts?.enabled ? data.offerAlerts : null
     health.value = data.health?.enabled ? data.health : null
 
@@ -156,7 +165,60 @@ async function toggleAlert(name) {
 
 watch(unlocked, (isUnlocked) => {
   if (isUnlocked && notifications.value) loadSilences()
+  if (isUnlocked && feedback.value) loadFeedback()
 })
+
+async function loadFeedback() {
+  feedbackLoading.value = true
+  feedbackError.value = ''
+  try {
+    const res = await fetch(feedback.value.path ?? '/odds/api/v1/feedback')
+    if (res.status === 404) {
+      throw new Error('Lecture désactivée : ADMIN_TOKEN n’est pas défini dans odds-api.')
+    }
+    if (res.status === 401) {
+      throw new Error('Jeton refusé : ODDS_ADMIN_TOKEN de home-links ne correspond pas à ADMIN_TOKEN d’odds-api.')
+    }
+    if (!res.ok) throw new Error(`L’API Odds a répondu ${res.status}.`)
+    feedbackItems.value = (await res.json()).items ?? []
+  } catch (err) {
+    console.error('Impossible de lire les retours Odds', err)
+    feedbackError.value =
+      err instanceof TypeError ? 'API Odds injoignable.' : err.message
+  } finally {
+    feedbackLoading.value = false
+  }
+}
+
+const feedbackCounts = computed(() => {
+  const counts = { suggestion: 0, bug: 0 }
+  for (const item of feedbackItems.value) counts[item.kind] = (counts[item.kind] ?? 0) + 1
+  return counts
+})
+
+const feedbackOfKind = computed(() =>
+  feedbackItems.value.filter((item) => item.kind === feedbackKind.value)
+)
+
+const visibleFeedback = computed(() =>
+  feedbackExpanded.value ? feedbackOfKind.value : feedbackOfKind.value.slice(0, FEEDBACK_PREVIEW)
+)
+
+function selectFeedbackKind(kind) {
+  feedbackKind.value = kind
+  feedbackExpanded.value = false
+}
+
+const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+
+function formatDate(iso) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date)
+}
+
+function hasDetails(item) {
+  return Boolean(item.handSummary || item.context || item.app?.userAgent)
+}
 
 const alertGroups = computed(() => {
   const groups = new Map()
@@ -359,6 +421,70 @@ function isImageIcon(icon) {
               </span>
             </a>
           </div>
+        </section>
+
+        <section
+          v-if="feedback && !search.trim()"
+          class="category category--wide feedback"
+          aria-labelledby="feedback-title"
+        >
+          <div class="feedback-head">
+            <h2 id="feedback-title" class="category-title">{{ feedback.title ?? 'Retours Odds' }}</h2>
+            <div class="tabs" role="tablist">
+              <button
+                v-for="kind in ['suggestion', 'bug']"
+                :key="kind"
+                type="button"
+                role="tab"
+                class="tab"
+                :aria-selected="feedbackKind === kind"
+                @click="selectFeedbackKind(kind)"
+              >
+                {{ kind === 'suggestion' ? 'Suggestions' : 'Bugs' }}
+                <span class="count">{{ feedbackCounts[kind] }}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              class="btn-ghost"
+              :disabled="feedbackLoading"
+              @click="loadFeedback"
+            >
+              Actualiser
+            </button>
+          </div>
+
+          <p v-if="feedbackError" class="error-text">{{ feedbackError }}</p>
+          <p v-else-if="feedbackLoading && !feedbackItems.length" class="notice">Lecture…</p>
+          <p v-else-if="!feedbackOfKind.length" class="notice">
+            {{ feedbackKind === 'suggestion' ? 'Aucune suggestion reçue.' : 'Aucun bug signalé.' }}
+          </p>
+
+          <ol v-else class="feedback-list">
+            <li v-for="item in visibleFeedback" :key="item.id" class="feedback-item">
+              <p class="feedback-text">{{ item.text }}</p>
+              <div class="feedback-meta">
+                <time :datetime="item.receivedAt">{{ formatDate(item.receivedAt) }}</time>
+                <span v-if="item.app?.name">{{ item.app.name }}</span>
+                <span v-if="item.app?.language">{{ item.app.language }}</span>
+              </div>
+              <details v-if="hasDetails(item)" class="feedback-details">
+                <summary>Détails</summary>
+                <p v-if="item.handSummary" class="feedback-hand">{{ item.handSummary }}</p>
+                <p v-if="item.app?.userAgent" class="feedback-ua">{{ item.app.userAgent }}</p>
+                <pre v-if="item.context">{{ JSON.stringify(item.context, null, 2) }}</pre>
+              </details>
+            </li>
+          </ol>
+
+          <button
+            v-if="feedbackOfKind.length > FEEDBACK_PREVIEW"
+            type="button"
+            class="btn-ghost feedback-more"
+            @click="feedbackExpanded = !feedbackExpanded"
+          >
+            {{ feedbackExpanded ? 'Réduire' : `Afficher les ${feedbackOfKind.length}` }}
+          </button>
         </section>
       </main>
 
@@ -695,6 +821,135 @@ function isImageIcon(icon) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* ---------- Retours Odds ---------- */
+
+.feedback-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.feedback-head .category-title {
+  margin: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin-right: auto;
+}
+
+.tab {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab[aria-selected='true'] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+}
+
+.feedback .notice {
+  padding: 0.5rem 0;
+}
+
+.feedback-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.feedback-item {
+  padding: 0.85rem 1rem;
+}
+
+.feedback-item + .feedback-item {
+  border-top: 1px solid var(--line);
+}
+
+.feedback-text {
+  margin: 0;
+  max-width: 75ch;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--dim);
+}
+
+.feedback-details {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--dim);
+}
+
+.feedback-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.feedback-details summary:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.feedback-hand,
+.feedback-ua {
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-hand {
+  color: var(--text);
+}
+
+.feedback-details pre {
+  margin: 0.5rem 0 0;
+  padding: 0.6rem 0.75rem;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font-size: 0.75rem;
+}
+
+.feedback-more {
+  margin-top: 0.75rem;
 }
 
 /* ---------- Alertes ---------- */

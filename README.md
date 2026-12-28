@@ -174,3 +174,15 @@ La tuile « Alertes » liste les alertes Prometheus en cours (toutes au survol).
 ```
 
 Le nginx de l'image relaie uniquement `GET /prometheus/api/v1/query` et `query_range` vers `PROMETHEUS_URL` (par défaut `http://prometheus.monitoring-prod.svc.cluster.local:9090`) : lecture seule, protégée comme le reste par l'allowlist Tailscale. En dev : `PROMETHEUS_URL=http://localhost:9090 npm run dev`.
+
+### Retours Odds (suggestions et bugs)
+
+La section « Retours Odds » liste les suggestions et les bugs envoyés depuis l'app de poker, lus via l'API admin d'odds-api (`GET /api/v1/feedback`). Rien n'est lu directement dans Postgres.
+
+```json
+{
+  "feedback": { "enabled": true, "title": "Retours Odds", "path": "/odds/api/v1/feedback" }
+}
+```
+
+nginx relaie `/odds/api/v1/feedback` (GET uniquement) vers `ODDS_API_URL` et ajoute lui-même `Authorization: Bearer $ODDS_ADMIN_TOKEN` : le jeton ne passe jamais par le navigateur. Il doit être identique à `ADMIN_TOKEN` d'odds-api (Secret `odds-admin` dans Gitops). Sans jeton, odds-api répond 404 et la page l'indique.

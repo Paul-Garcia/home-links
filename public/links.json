@@ -81,6 +81,11 @@
       }
     ]
   },
+  "feedback": {
+    "enabled": true,
+    "title": "Retours Odds",
+    "path": "/odds/api/v1/feedback"
+  },
   "health": {
     "enabled": true,
     "prometheusPath": "/prometheus",
